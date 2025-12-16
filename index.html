@@ -1,0 +1,183 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Bezier Rope Simulation</title>
+<style>
+  html,body{
+    margin:0;
+    height:100%;
+    background:#050b14;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  canvas{
+    background: radial-gradient(circle at top, #0b1627, #040812);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+    border-radius:12px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="1100" height="650"></canvas>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+const W = canvas.width;
+const H = canvas.height;
+
+const V = (x,y)=>({x,y});
+
+// Fixed endpoints
+const P0 = V(100, H/2);
+const P3 = V(W-100, H/2);
+
+// Dynamic control points
+const P1 = {x:W*0.35,y:H/2-120,vx:0,vy:0};
+const P2 = {x:W*0.65,y:H/2+120,vx:0,vy:0};
+
+// Physics
+const stiffness = 8.5;
+const damping   = 5.2;
+
+// Mouse
+const mouse = {x:W/2,y:H/2,down:false};
+canvas.onmousemove = e=>{
+  const r = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - r.left;
+  mouse.y = e.clientY - r.top;
+};
+canvas.onmousedown = ()=> mouse.down = true;
+canvas.onmouseup   = ()=> mouse.down = false;
+
+// Bézier math
+function bezier(t,p0,p1,p2,p3){
+  const u=1-t;
+  return {
+    x:u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
+    y:u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y
+  };
+}
+
+function derivative(t,p0,p1,p2,p3){
+  const u=1-t;
+  return {
+    x:3*u*u*(p1.x-p0.x)+6*u*t*(p2.x-p1.x)+3*t*t*(p3.x-p2.x),
+    y:3*u*u*(p1.y-p0.y)+6*u*t*(p2.y-p1.y)+3*t*t*(p3.y-p2.y)
+  };
+}
+
+function normalize(v){
+  const l = Math.hypot(v.x,v.y)||1;
+  return {x:v.x/l,y:v.y/l};
+}
+
+// Spring physics
+function spring(p,tx,ty,dt){
+  const ax = -stiffness*(p.x-tx) - damping*p.vx;
+  const ay = -stiffness*(p.y-ty) - damping*p.vy;
+  p.vx += ax*dt;
+  p.vy += ay*dt;
+  p.x  += p.vx*dt;
+  p.y  += p.vy*dt;
+}
+
+// Rope
+function drawRope(){
+  ctx.lineCap="round";
+  ctx.lineJoin="round";
+
+  ctx.strokeStyle="rgba(110,231,183,0.25)";
+  ctx.lineWidth=14;
+  ctx.beginPath();
+  for(let t=0;t<=1.001;t+=0.02){
+    const p=bezier(t,P0,P1,P2,P3);
+    if(t===0) ctx.moveTo(p.x,p.y);
+    else ctx.lineTo(p.x,p.y);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle="#6ee7b7";
+  ctx.lineWidth=6;
+  ctx.beginPath();
+  for(let t=0;t<=1.001;t+=0.01){
+    const p=bezier(t,P0,P1,P2,P3);
+    if(t===0) ctx.moveTo(p.x,p.y);
+    else ctx.lineTo(p.x,p.y);
+  }
+  ctx.stroke();
+}
+
+// Tangents
+function drawTangents(){
+  ctx.strokeStyle="rgba(255,255,255,0.25)";
+  ctx.lineWidth=1.2;
+  for(let t=0;t<=1.001;t+=0.1){
+    const p=bezier(t,P0,P1,P2,P3);
+    const d=normalize(derivative(t,P0,P1,P2,P3));
+    ctx.beginPath();
+    ctx.moveTo(p.x-d.x*12,p.y-d.y*12);
+    ctx.lineTo(p.x+d.x*22,p.y+d.y*22);
+    ctx.stroke();
+  }
+}
+
+// Control points
+function drawPoints(){
+  const draw=(p,c)=>{
+    ctx.fillStyle=c;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,7,0,Math.PI*2);
+    ctx.fill();
+  };
+  draw(P0,"#94a3b8");
+  draw(P3,"#94a3b8");
+  draw(P1,"#34d399");
+  draw(P2,"#60a5fa");
+}
+
+// Text overlay
+function drawText(){
+  ctx.fillStyle="rgba(255,255,255,0.75)";
+  ctx.font="14px system-ui";
+  ctx.textAlign="left";
+  ctx.fillText("Click and move the mouse to disturb the rope", 24, 32);
+
+  ctx.textAlign="right";
+  ctx.fillText("Cubic Bézier curve with spring-based control points", W-24, 32);
+
+  ctx.fillStyle="rgba(255,255,255,0.45)";
+  ctx.textAlign="center";
+  ctx.font="13px system-ui";
+  ctx.fillText("Motion is smoothed using a spring–damping physics model", W/2, H-24);
+}
+
+// Loop
+let last=performance.now();
+function animate(now){
+  const dt=Math.min((now-last)/1000,0.033);
+  last=now;
+
+  const tx = mouse.down ? mouse.x : W/2;
+  const ty = mouse.down ? mouse.y : H/2;
+
+  spring(P1,tx-120,ty-80,dt);
+  spring(P2,tx+120,ty+80,dt);
+
+  ctx.clearRect(0,0,W,H);
+  drawRope();
+  drawTangents();
+  drawPoints();
+  drawText();
+
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
+ 
